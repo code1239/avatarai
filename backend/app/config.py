@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     tts_voice: str = "F1"  # F1-F5, M1-M5
     tts_steps: int = 5  # 1-? higher = better quality, slower
     tts_speed: float = 1.05
-    tts_threads: int = 4  # 12th gen Intel: 2-4 is fastest (P-cores)
+    tts_threads: int = 4  # on hybrid P/E-core CPUs, 2-4 threads is usually fastest
 
     host: str = "127.0.0.1"
     port: int = 8000
