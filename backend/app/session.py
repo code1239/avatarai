@@ -17,6 +17,8 @@ from .tts import TTS
 
 log = logging.getLogger("session")
 
+HISTORY_TOOL_CHARS = 400  # how much of each tool result stays in the chat history
+
 
 class Session:
     def __init__(self, ws: WebSocket, stt: STT, tts: TTS, llm: LLM, notion: Notion) -> None:
@@ -80,6 +82,13 @@ class Session:
                 pass
         self.task = None
 
+    def _trim_history(self) -> None:
+        """Keep the most recent messages, always starting at a user message (never in the middle of a
+        tool call / tool result pair)."""
+        del self.history[: max(0, len(self.history) - settings.history_turns * 3)]
+        while self.history and self.history[0]["role"] != "user":
+            self.history.pop(0)
+
     def start_turn(self, audio: bytes | None = None, text: str | None = None) -> None:
         async def runner():
             await self.cancel()
@@ -105,7 +114,8 @@ class Session:
         await self.send_json(type="transcript", turn=turn, text=text)
 
         self.history.append({"role": "user", "content": text})
-        self.history[:] = self.history[-settings.history_turns * 2 :]
+        self._trim_history()
+        turn_msgs: list[dict] = []  # tool calls of this turn, added to the history when it ends
         reply = ""
         sentences: asyncio.Queue[str | None] = asyncio.Queue()
 
@@ -171,6 +181,7 @@ class Session:
                         ],
                     }
                 )
+                round_tool_msgs: list[dict] = []
                 for c in calls:
                     await self.send_json(type="tool", turn=turn, name=c["name"])
                     t_tool = time.perf_counter()
@@ -179,6 +190,10 @@ class Session:
                     preview = result[:300] if len(result) < 400 else ""
                     log.info("tool %s(%s) -> %d chars in %.1fs %s", c["name"], c["arguments"][:200], len(result), time.perf_counter() - t_tool, preview)
                     messages.append({"role": "tool", "tool_call_id": c["id"], "content": result})
+                    round_tool_msgs.append({"role": "tool", "tool_call_id": c["id"], "content": result[:HISTORY_TOOL_CHARS]})
+                # remembered only once every call of the round has an answer (the API rejects dangling calls)
+                turn_msgs.append({"role": "assistant", "content": None, "tool_calls": messages[-len(calls) - 1]["tool_calls"]})
+                turn_msgs.extend(round_tool_msgs)
                 if round_text and not round_text.endswith((" ", "\n")):
                     reply += " "
             if used_tools and not reply.strip():
@@ -204,5 +219,9 @@ class Session:
             log.exception("turn failed")
             await self.send_json(type="error", turn=turn, message=str(e))
         finally:
+            # keep completed tool calls (with shortened results) so the model keeps seeing that it
+            # does such work by calling tools, instead of imitating earlier "done!" replies
+            self.history.extend(turn_msgs)
             if reply.strip():
                 self.history.append({"role": "assistant", "content": reply.strip()})
+            self._trim_history()

@@ -17,10 +17,11 @@ Kurallar:
 
 NOTION_PROMPT = """
 Notion:
-- Kullanıcının Notion çalışma alanına erişimin var: notion_search (ara), notion_read_page (oku), notion_create_page (yeni sayfa), notion_append_to_page (sayfanın sonuna ekle).
-- Bir sayfayı değiştirmeden önce notion_search ile bul; içeriğini görmek için notion_read_page kullan.
+- Kullanıcının Notion çalışma alanına erişimin var: notion_search (ara), notion_read_page (oku), notion_create_page (yeni sayfa), notion_append_to_page (sayfanın sonuna ekle), notion_set_checkbox (yapılacaklar maddelerini işaretle veya işaretini kaldır), notion_edit_text (sayfadaki metni değiştir).
+- Bir sayfayı değiştirmeden önce notion_search ile bul. Onay kutularında (yapıldı/yapılmadı) sayfayı okumana gerek yok, doğrudan notion_set_checkbox kullan.
 - Sayfa oluşturma ve ekleme işlerini onay sormadan hemen yap. Başlığı kullanıcının söylediği gibi ver.
 - Araç sonucunu kısaca, sesli okunacak şekilde özetle; sayfa kimliği, bağlantı veya uzun içerik okuma.
+- ÖNEMLİ: Notion'da bir şey yaptığını söylemeden önce ilgili aracı mutlaka çağır. Aracı çağırmadan "işaretledim", "ekledim", "açtım" gibi şeyler söyleme; önceki cevapların da araç çağırarak verilmiştir.
 - Araç hata verirse kısaca söyle ve bir kez daha dene."""
 
 
@@ -47,7 +48,7 @@ class Settings(BaseSettings):
 
     # Notion (official remote MCP server, OAuth); login is stored in data/notion.json
     notion_mcp_url: str = "https://mcp.notion.com/mcp"
-    notion_result_chars: int = 6000  # cap tool output fed back to the LLM
+    notion_result_chars: int = 12000  # cap tool output fed back to the LLM
     max_tool_rounds: int = 4
 
     whisper_model: str = "large-v3-turbo"

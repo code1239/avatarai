@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -249,10 +250,23 @@ class Notion:
             args = json.loads(arguments) if isinstance(arguments, str) else dict(arguments)
         except ValueError:
             return "Error: tool arguments were not valid JSON."
+        spec = SIMPLE_TOOLS[name]
         try:
-            server_tool, server_args = SIMPLE_TOOLS[name]["map"](args)
+            if "run" in spec:  # multi-step tool implemented here
+                out = await spec["run"](self, args)
+                return _limit(out)
+            server_tool, server_args = spec["map"](args)
         except KeyError as e:
             return f"Error: missing required argument {e}."
+        out = await self._server_call(server_tool, server_args)
+        if name == "notion_read_page" and not out.startswith("Error"):
+            out = _clean_page(out)
+        return _limit(out)
+
+    async def _server_call(self, server_tool: str, server_args: dict) -> str:
+        """Call one official Notion MCP tool and return its text (prefixed with "Error:" on failure)."""
+        if not self._session:
+            return "Error: Notion is not connected."
         try:
             result = await self._session.call_tool(server_tool, server_args, read_timeout_seconds=60)
         except Exception as e:
@@ -265,8 +279,58 @@ class Notion:
         out = "\n".join(parts).strip() or json.dumps(result.structured_content or {}, ensure_ascii=False)
         if result.is_error:
             out = "Error: " + out
-        limit = settings.notion_result_chars
-        return out if len(out) <= limit else out[:limit] + "\n…(kısaltıldı)"
+        return out
+
+
+def _limit(out: str) -> str:
+    limit = settings.notion_result_chars
+    return out if len(out) <= limit else out[:limit] + "\n…(kısaltıldı)"
+
+
+def _clean_page(raw: str) -> str:
+    """notion-fetch returns JSON with lots of metadata; keep the title, url and page content."""
+    try:
+        d = json.loads(raw)
+        text = d["text"]
+    except (ValueError, KeyError, TypeError):
+        return raw
+    m = re.search(r"<content>\n?(.*?)</content>", text, re.S)
+    return f"Page: {d.get('title', '')}\nurl: {d.get('url', '')}\n\n{(m.group(1) if m else text).strip()}"
+
+
+_TODO = re.compile(r"^(\s*[-*]\s*\[)([ xX])(\]\s*)(.*)$")
+
+
+async def _set_checkbox(n: "Notion", a: dict) -> str:
+    """Check or uncheck every to-do item whose text contains `text`, in one page update."""
+    page_id, needle = _str(a, "page_id"), _str(a, "text").casefold()
+    checked = a.get("checked", True)
+    if isinstance(checked, str):
+        checked = checked.strip().lower() in ("true", "1", "yes", "evet")
+    raw = await n._server_call("notion-fetch", {"id": page_id})
+    if raw.startswith("Error"):
+        return raw
+    updates: list[dict] = []
+    names: list[str] = []
+    already = 0
+    for line in _clean_page(raw).splitlines():
+        m = _TODO.match(line)
+        if not m or needle not in m.group(4).casefold():
+            continue
+        if (m.group(2).lower() == "x") == bool(checked):
+            already += 1
+            continue
+        new = f"{m.group(1)}{'x' if checked else ' '}{m.group(3)}{m.group(4)}"
+        if not any(u["old_str"] == line for u in updates):
+            updates.append({"old_str": line, "new_str": new, "replace_all_matches": True})
+        names.append(m.group(4).strip())
+    if not updates:
+        note = "nothing to change" if already else "no matching to-do items on that page"
+        return json.dumps({"changed": 0, "already_in_that_state": already, "note": note}, ensure_ascii=False)
+    out = await n._server_call("notion-update-page", {"page_id": page_id, "command": "update_content", "content_updates": updates})
+    if out.startswith("Error"):
+        return out
+    return json.dumps({"changed": len(names), "items": names[:20], "already_in_that_state": already}, ensure_ascii=False)
 
 
 def _str(args: dict, key: str, required: bool = True) -> str:
@@ -313,6 +377,37 @@ SIMPLE_TOOLS: dict[str, dict[str, Any]] = {
         "map": lambda a: (
             "notion-create-pages",
             {"pages": [{"properties": {"title": _str(a, "title")}, "content": _str(a, "content", False)}], "creation_mode": "draft"},
+        ),
+    },
+    "notion_set_checkbox": {
+        "needs": "notion-update-page",
+        "run": _set_checkbox,
+        "description": "Check or uncheck to-do (checkbox) items on a page whose text contains the given words. Changes ALL matching items in one call, so do not read the page first. Use for 'mark X done' and 'uncheck X'.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "page_id": {"type": "string", "description": "Page id or URL from notion_search"},
+                "text": {"type": "string", "description": "Word(s) the to-do item contains, e.g. 'kahve'"},
+                "checked": {"type": "boolean", "description": "true = check (done), false = uncheck"},
+            },
+            "required": ["page_id", "text", "checked"],
+        },
+    },
+    "notion_edit_text": {
+        "needs": "notion-update-page",
+        "description": "Replace exact existing text on a Notion page with new text (fix a typo, rename an item, change a line). old_text must match the page text exactly and be unique.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "page_id": {"type": "string", "description": "Page id or URL"},
+                "old_text": {"type": "string", "description": "Exact text currently on the page"},
+                "new_text": {"type": "string", "description": "Replacement text"},
+            },
+            "required": ["page_id", "old_text", "new_text"],
+        },
+        "map": lambda a: (
+            "notion-update-page",
+            {"page_id": _str(a, "page_id"), "command": "update_content", "content_updates": [{"old_str": _str(a, "old_text"), "new_str": str(a.get("new_text", ""))}]},
         ),
     },
     "notion_append_to_page": {
