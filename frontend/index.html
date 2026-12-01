@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AvatarAI</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%237c6cff'/><circle cx='11' cy='14' r='2' fill='white'/><circle cx='21' cy='14' r='2' fill='white'/><path d='M10 20q6 5 12 0' stroke='white' stroke-width='2' fill='none'/></svg>" />
+    <style>
+      :root {
+        --bg-a: #eef0f7; --bg-b: #d9dcf0; --panel: rgba(255,255,255,.72); --panel-border: rgba(20,20,40,.08);
+        --text: #16172b; --muted: #5d6078; --accent: #6c5cff; --accent-text: #fff; --danger: #e5484d; --ok: #2fa36b; --warn: #d9822b;
+        --shadow: 0 8px 30px rgba(20,20,60,.12); --menu-bg: rgba(255,255,255,.96); --hover: rgba(108,92,255,.1); --money: #b26a00;
+        color-scheme: light dark;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg-a: #15162a; --bg-b: #0b0b16; --panel: rgba(28,29,50,.72); --panel-border: rgba(255,255,255,.08);
+          --text: #ecedf7; --muted: #9a9cb8; --accent: #8b7dff; --shadow: 0 8px 30px rgba(0,0,0,.45);
+          --menu-bg: rgba(30,31,54,.97); --hover: rgba(139,125,255,.16); --money: #ffc04d;
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; overflow: hidden; }
+      body {
+        font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text);
+        background: radial-gradient(120% 90% at 50% 10%, var(--bg-a), var(--bg-b));
+      }
+      #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+      .panel { background: var(--panel); border: 1px solid var(--panel-border); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-radius: 16px; box-shadow: var(--shadow); }
+      header { position: fixed; top: 16px; left: 16px; right: 16px; display: flex; gap: 12px; align-items: center; justify-content: space-between; pointer-events: none; }
+      header > * { pointer-events: auto; }
+      .brand { display: flex; align-items: center; gap: 10px; padding: 8px 14px; font-weight: 650; letter-spacing: .2px; }
+      .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--muted); }
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+      .dot.ok { background: var(--ok); } .dot.busy { background: var(--warn); } .dot.live { background: var(--danger); animation: pulse 1.2s infinite; }
+      @keyframes pulse { 50% { opacity: .35; } }
+      .tools { display: flex; gap: 8px; align-items: center; padding: 6px; flex-wrap: wrap; justify-content: flex-end; }
+      select, button, input[type=text] { font: inherit; color: var(--text); }
+      select, .btn { background: transparent; border: 1px solid var(--panel-border); border-radius: 10px; padding: 6px 10px; cursor: pointer; }
+      .btn:hover, select:hover { border-color: var(--accent); }
+      label.toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); padding: 0 6px; cursor: pointer; }
+      #subs { position: fixed; left: 50%; bottom: 112px; transform: translateX(-50%); width: min(760px, calc(100% - 32px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+      .bubble { padding: 10px 14px; max-height: 30vh; overflow: hidden; }
+      .bubble.user { align-self: flex-end; max-width: 85%; color: var(--muted); font-size: 14px; }
+      .bubble.bot { align-self: flex-start; max-width: 100%; font-size: 16px; }
+      .bubble:empty { display: none; }
+      footer { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(760px, calc(100% - 32px)); display: flex; gap: 10px; align-items: center; padding: 8px; }
+      #mic { flex: none; width: 56px; height: 56px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-text); cursor: pointer; display: grid; place-items: center; transition: transform .15s, background .2s; }
+      #mic:hover { transform: scale(1.05); }
+      #mic.on { background: var(--danger); box-shadow: 0 0 0 0 rgba(229,72,77,.5); animation: ring 1.6s infinite; }
+      @keyframes ring { 70% { box-shadow: 0 0 0 14px rgba(229,72,77,0); } 100% { box-shadow: 0 0 0 0 rgba(229,72,77,0); } }
+      #mic svg { width: 24px; height: 24px; }
+      #text { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; padding: 10px 6px; font-size: 15px; }
+      #send { flex: none; border: 0; background: transparent; color: var(--accent); font-weight: 600; cursor: pointer; padding: 10px 12px; }
+      #empty { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; }
+      #empty .card { pointer-events: auto; padding: 28px 30px; max-width: 420px; text-align: center; margin: 16px; }
+      #empty h2 { margin: 0 0 6px; font-size: 20px; }
+      #empty p { margin: 0 0 16px; color: var(--muted); }
+      #empty a { color: var(--accent); }
+      body.dragging #scene { outline: 3px dashed var(--accent); outline-offset: -12px; }
+      /* OpenAI cost card */
+      #cost { position: fixed; right: 16px; bottom: 96px; width: 270px; padding: 12px 14px; border: 1.5px solid color-mix(in srgb, var(--money) 55%, transparent); box-shadow: var(--shadow), 0 0 0 4px color-mix(in srgb, var(--money) 12%, transparent); }
+      .cost-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+      .cost-title { font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .6px; color: var(--money); }
+      .cost-model { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .cost-main { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; margin-bottom: 8px; }
+      .cost-label { font-size: 11px; color: var(--muted); }
+      .cost-big { font-size: 30px; font-weight: 750; line-height: 1.1; color: var(--money); font-variant-numeric: tabular-nums; }
+      .cost-right { text-align: right; }
+      .cost-tok { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+      .cost-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: baseline; font-size: 13px; padding: 4px 0; border-top: 1px solid var(--panel-border); font-variant-numeric: tabular-nums; }
+      .cost-row span:first-child { color: var(--muted); }
+      .cost-row b { color: var(--money); font-weight: 650; min-width: 62px; text-align: right; }
+      .cost-row:has(.cost-reset) { grid-template-columns: 1fr auto auto auto; }
+      .cost-reset { font: inherit; font-size: 11px; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+      .cost-foot { font: 11px ui-monospace, monospace; color: var(--muted); margin-top: 4px; white-space: pre-wrap; }
+      .cost-foot:empty { display: none; }
+      .est { opacity: .7; }
+      @media (max-width: 1320px) { #subs { width: min(760px, calc(100% - 340px)); left: calc(50% - 150px); } }
+      @media (max-width: 900px) {
+        #cost { right: 16px; left: 16px; bottom: auto; top: 76px; width: auto; padding: 8px 12px; }
+        .cost-main { margin-bottom: 4px; } .cost-big { font-size: 22px; } .cost-tok { font-size: 16px; }
+        .cost-foot { display: none; }
+        #subs { width: min(760px, calc(100% - 32px)); left: 50%; }
+      }
+      @media (max-width: 640px) { #cost { top: 128px; } }
+      #toast { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); padding: 10px 16px; color: var(--danger); display: none; max-width: calc(100% - 32px); }
+      /* custom dropdown (src/dropdown.ts) */
+      .dd { position: relative; }
+      .dd-btn { display: flex; align-items: center; gap: 6px; max-width: 230px; background: transparent; border: 1px solid var(--panel-border); border-radius: 10px; padding: 6px 10px; cursor: pointer; font-size: 14px; }
+      .dd-btn:hover, .dd-btn[aria-expanded="true"] { border-color: var(--accent); }
+      .dd-btn svg { flex: none; color: var(--muted); }
+      .dd-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .dd-menu { position: absolute; top: calc(100% + 6px); right: 0; min-width: 100%; width: max-content; max-width: min(340px, calc(100vw - 32px)); padding: 6px; border-radius: 12px; z-index: 10; display: flex; flex-direction: column; gap: 2px; background: var(--menu-bg); }
+      .dd-menu[hidden] { display: none; }
+      .dd-item { text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 8px 12px 8px 28px; cursor: pointer; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; }
+      .dd-item:hover, .dd-item:focus-visible { background: var(--hover); outline: none; }
+      .dd-item[aria-selected="true"] { color: var(--accent); font-weight: 600; }
+      .dd-item[aria-selected="true"]::before { content: ""; position: absolute; left: 11px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: var(--accent); }
+      @media (max-width: 640px) {
+        .dd-btn { max-width: 130px; }
+        .brand span.name { display: none; }
+        #subs { bottom: 100px; }
+        #timings { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+
+    <header>
+      <div class="brand panel">
+        <span class="name">AvatarAI</span>
+        <span class="pill"><span id="dot" class="dot"></span><span id="status">Bağlanıyor…</span></span>
+      </div>
+      <div class="tools panel">
+        <select id="micSelect" title="Mikrofon"><option value="">Varsayılan mikrofon</option></select>
+        <select id="voice" title="Ses"></select>
+        <label class="toggle" title="Avatar konuşurken araya girip sözünü kesebilirsin. Hoparlörle yankı olursa kapat ya da kulaklık kullan.">
+          <input id="barge" type="checkbox" /> Söz kesme
+        </label>
+        <button id="load" class="btn" title=".vrm dosyası yükle">Model</button>
+        <button id="reset" class="btn" title="Sohbeti sıfırla">Sıfırla</button>
+        <input id="file" type="file" accept=".vrm" hidden />
+      </div>
+    </header>
+
+    <div id="empty">
+      <div class="card panel">
+        <h2>Bir VRM modeli bırak</h2>
+        <p>.vrm dosyasını bu pencereye sürükle ya da seç. <a href="https://vroid.com/en/studio" target="_blank" rel="noopener">VRoid Studio</a> ile ücretsiz karakter yapabilir veya <a href="https://hub.vroid.com/" target="_blank" rel="noopener">VRoid Hub</a>'dan indirebilirsin.</p>
+        <button id="pick" class="btn">Dosya seç</button>
+      </div>
+    </div>
+
+    <div id="subs">
+      <div id="userSub" class="bubble user panel"></div>
+      <div id="botSub" class="bubble bot panel"></div>
+    </div>
+    <aside id="cost" class="panel" aria-label="OpenAI maliyeti">
+      <div class="cost-head">
+        <span class="cost-title">OpenAI harcaması</span>
+        <span id="costModel" class="cost-model"></span>
+      </div>
+      <div class="cost-main">
+        <div><div class="cost-label">Bu oturum</div><div id="sessTry" class="cost-big">₺0</div></div>
+        <div class="cost-right"><div class="cost-label">token</div><div id="sessTok" class="cost-tok">0</div></div>
+      </div>
+      <div class="cost-row"><span>Son mesaj</span><span id="lastTok">—</span><b id="lastTry">—</b></div>
+      <div class="cost-row"><span>Toplam</span><span id="allTok">0</span><b id="allTry">₺0</b><button id="costReset" class="cost-reset" title="Toplamı sıfırla">sıfırla</button></div>
+      <div id="timings" class="cost-foot"></div>
+    </aside>
+    <div id="toast" class="panel"></div>
+
+    <footer class="panel">
+      <button id="mic" title="Mikrofonu aç/kapat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg>
+      </button>
+      <input id="text" type="text" placeholder="Yaz ya da mikrofona bas ve konuş…" autocomplete="off" />
+      <button id="send">Gönder</button>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

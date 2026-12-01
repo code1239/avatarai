@@ -1,0 +1,22 @@
+{
+  "name": "avatarai-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "assets": "node scripts/copy-vad-assets.mjs",
+    "dev": "npm run assets && vite",
+    "build": "npm run assets && tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "@pixiv/three-vrm": "^3.6.1",
+    "@ricky0123/vad-web": "^0.0.31",
+    "onnxruntime-web": "^1.31.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
+}
