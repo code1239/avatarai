@@ -4,6 +4,12 @@ A talking 3D avatar you can have a real-time voice conversation with in your bro
 
 You speak, the avatar listens, thinks and answers out loud while its lips move in sync with its voice and its face shows emotions. The only part that runs in the cloud is the language model (OpenAI). Speech recognition, speech synthesis, voice activity detection and the avatar all run locally on your own machine.
 
+![AvatarAI introducing itself in dark mode, with the OpenAI cost card in the corner](docs/screenshot-dark.png)
+
+![AvatarAI reacting happily to good news in light mode](docs/screenshot-light.png)
+
+<sub>Avatar: VRM sample model by pixiv Inc. (redistribution allowed, see [VRM Public License](https://vrm.dev/licenses/1.0/)).</sub>
+
 ## Features
 
 - **Hands-free voice chat.** Voice activity detection runs in the browser, so you just start talking. No push-to-talk needed.
