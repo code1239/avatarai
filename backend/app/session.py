@@ -123,6 +123,7 @@ class Session:
         messages: list[dict] = [{"role": "system", "content": system}, *self.history]
         speak_task = asyncio.create_task(speaker())
         billed = True  # whether the API's usage for the current LLM call was reported
+        used_tools = False
         try:
             await self.send_json(type="start", turn=turn)
             for round_no in range(settings.max_tool_rounds + 1):
@@ -156,8 +157,10 @@ class Session:
                         except Exception:
                             pass
                     raise
+                log.info("llm round %d: %d chars of text, %d tool call(s)", round_no, len(round_text), len(calls))
                 if not calls:
                     break
+                used_tools = True
                 messages.append(
                     {
                         "role": "assistant",
@@ -172,10 +175,19 @@ class Session:
                     await self.send_json(type="tool", turn=turn, name=c["name"])
                     t_tool = time.perf_counter()
                     result = await self.notion.call(c["name"], c["arguments"])
-                    log.info("tool %s(%s) -> %d chars in %.1fs", c["name"], c["arguments"][:120], len(result), time.perf_counter() - t_tool)
+                    # short results (errors, confirmations) are logged in full; long ones are page content
+                    preview = result[:300] if len(result) < 400 else ""
+                    log.info("tool %s(%s) -> %d chars in %.1fs %s", c["name"], c["arguments"][:200], len(result), time.perf_counter() - t_tool, preview)
                     messages.append({"role": "tool", "tool_call_id": c["id"], "content": result})
                 if round_text and not round_text.endswith((" ", "\n")):
                     reply += " "
+            if used_tools and not reply.strip():
+                # the model finished its tool work without saying anything: don't leave the user in silence
+                fallback = "Tamamdır, işlem bitti."
+                log.warning("model gave no spoken reply after tool use; using fallback")
+                reply += fallback
+                await self.send_json(type="delta", turn=turn, text=fallback)
+                await sentences.put(fallback)
             mark("llm_done")
             await sentences.put(None)
             await speak_task

@@ -17,10 +17,11 @@ Kurallar:
 
 NOTION_PROMPT = """
 Notion:
-- Kullanıcının Notion çalışma alanına erişimin var; Notion ile ilgili isteklerde araçlarını kullan.
-- Önce arayarak doğru sayfayı bul, gerekirse sayfayı oku.
-- Sayfa oluşturma ve güncellemeyi onay sormadan hemen yap.
-- Araç sonucunu kullanıcıya kısaca, sesli okunacak şekilde özetle; uzun içerik veya kimlik numarası okuma."""
+- Kullanıcının Notion çalışma alanına erişimin var: notion_search (ara), notion_read_page (oku), notion_create_page (yeni sayfa), notion_append_to_page (sayfanın sonuna ekle).
+- Bir sayfayı değiştirmeden önce notion_search ile bul; içeriğini görmek için notion_read_page kullan.
+- Sayfa oluşturma ve ekleme işlerini onay sormadan hemen yap. Başlığı kullanıcının söylediği gibi ver.
+- Araç sonucunu kısaca, sesli okunacak şekilde özetle; sayfa kimliği, bağlantı veya uzun içerik okuma.
+- Araç hata verirse kısaca söyle ve bir kez daha dene."""
 
 
 class Settings(BaseSettings):
@@ -46,7 +47,6 @@ class Settings(BaseSettings):
 
     # Notion (official remote MCP server, OAuth); login is stored in data/notion.json
     notion_mcp_url: str = "https://mcp.notion.com/mcp"
-    notion_tools: str = "notion-search,notion-fetch,notion-create-pages,notion-update-page"
     notion_result_chars: int = 6000  # cap tool output fed back to the LLM
     max_tool_rounds: int = 4
 

@@ -113,7 +113,6 @@ All settings live in `.env` (see `.env.example`). `.env` is git-ignored, so your
 | `OPENAI_MODEL` | `gemma4:12b-it-qat` | Chat model (`gpt-4.1-mini` etc. for OpenAI) |
 | `OPENAI_REASONING_EFFORT` | `none` | `none` turns off "thinking" for local models, which otherwise adds seconds per reply |
 | `LLM_CONTEXT` / `OLLAMA_KEEP_ALIVE` | `16384` / `30m` | Local model context window and how long it stays loaded |
-| `NOTION_TOOLS` | search, fetch, create, update | Notion tools the avatar may use |
 | `LLM_MAX_TOKENS` | `400` | Maximum reply length |
 | `SYSTEM_PROMPT` | built-in | Avatar personality (default in `backend/app/config.py`) |
 | `WHISPER_MODEL` | `large-v3-turbo` | Speech-to-text model |
@@ -128,7 +127,7 @@ All settings live in `.env` (see `.env.example`). `.env` is git-ignored, so your
 
 - **Echo.** With speakers, the avatar may hear itself and interrupt its own reply. Use headphones or turn off **Barge-in** ("Söz kesme") in the top bar.
 - **Cost.** The whole conversation history is sent with every message, so longer chats cost more per message (on OpenAI) and are slower. **Reset** ("Sıfırla") clears the history.
-- **Notion.** Click **Notion'a bağlan**, approve access in the browser tab that opens, and you are connected. The registration and refresh token are stored in `data/notion.json` (git-ignored), so the app reconnects by itself on the next start. Click the button again to disconnect and delete the saved login. The avatar creates and updates pages without asking for confirmation.
+- **Notion.** Click **Notion'a bağlan**, approve access in the browser tab that opens, and you are connected. The registration and refresh token are stored in `data/notion.json` (git-ignored), so the app reconnects by itself on the next start. Click the button again to disconnect and delete the saved login. The avatar gets four small tools (search, read, create page, append to page) instead of Notion's ~40 large ones, which keeps each request about 700 tokens instead of 6,000. It creates and edits pages without asking for confirmation, and new pages are private drafts.
 - **VRAM.** The local model needs most of a 12 GB GPU. Games or other GPU apps running at the same time will slow it down.
 
 ## Project structure
