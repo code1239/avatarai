@@ -97,55 +97,133 @@ link.onStatus = (open) => {
   if (open) link.send({ type: "config", voice: ui.voice.value || pref("voice", "F1") });
 };
 
-// ---------- OpenAI cost card ----------
-type Tally = { tokens: number; try: number; usd: number };
-const session: Tally = { tokens: 0, try: 0, usd: 0 };
-let allTime: Tally = pref("cost", { tokens: 0, try: 0, usd: 0 });
+// ---------- LLM usage card: tokens and cost per model ----------
+type Tally = { tokens: number; try: number; usd: number; local: boolean };
+type ByModel = Record<string, Tally>;
+const blank = (local = false): Tally => ({ tokens: 0, try: 0, usd: 0, local });
+const session: ByModel = {};
+let allTime: ByModel = pref<ByModel | null>("costByModel", null) ?? migrateOldTotal();
+let currentModel = "";
+let currentLocal = false;
+
+/** v1 kept one total (all OpenAI gpt-4.1-mini); carry it over once. */
+function migrateOldTotal(): ByModel {
+  const old = pref<{ tokens: number; try: number; usd: number } | null>("cost", null);
+  const out: ByModel = old && old.tokens ? { "gpt-4.1-mini": { ...old, local: false } } : {};
+  setPref("costByModel", out);
+  return out;
+}
+
 const fmtTok = (n: number) => n.toLocaleString("tr-TR");
 const fmtTry = (v: number) =>
-  "₺" + v.toLocaleString("tr-TR", { minimumFractionDigits: v < 1 ? 4 : 2, maximumFractionDigits: v < 1 ? 4 : 2 });
+  "₺" + v.toLocaleString("tr-TR", { minimumFractionDigits: v === 0 ? 0 : v < 1 ? 4 : 2, maximumFractionDigits: v === 0 ? 0 : v < 1 ? 4 : 2 });
 const fmtUsd = (v: number) => "$" + v.toLocaleString("en-US", { maximumFractionDigits: 5 });
+const sum = (m: ByModel) =>
+  Object.values(m).reduce((a, t) => ({ tokens: a.tokens + t.tokens, try: a.try + t.try, usd: a.usd + t.usd, local: false }), blank());
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const priceCell = (t: Tally) => (t.local ? `<b class="free">₺0 · yerel</b>` : `<b title="${fmtUsd(t.usd)}">${fmtTry(t.try)}</b>`);
 
 function renderCost() {
-  $("sessTry").textContent = fmtTry(session.try);
-  $("sessTok").textContent = fmtTok(session.tokens);
-  $("sessTry").title = fmtUsd(session.usd);
-  $("allTok").textContent = fmtTok(allTime.tokens);
-  $("allTry").textContent = fmtTry(allTime.try);
-  $("allTry").title = fmtUsd(allTime.usd);
+  const s = sum(session);
+  $("sessTry").textContent = fmtTry(s.try);
+  $("sessTry").title = fmtUsd(s.usd);
+  $("sessTok").textContent = fmtTok(s.tokens);
+  $("costModel").textContent = currentModel ? `${currentModel}${currentLocal ? " · yerel" : ""}` : "";
+  const names = Object.keys(allTime).sort((a, b) => (a === currentModel ? -1 : b === currentModel ? 1 : allTime[b].tokens - allTime[a].tokens));
+  $("modelRows").innerHTML = names.length
+    ? names
+        .map((n) => {
+          const t = allTime[n];
+          return `<div class="cost-row model-row${n === currentModel ? " current" : ""}"><span title="${esc(n)}">${esc(n)}</span><span>${fmtTok(t.tokens)}</span>${priceCell(t)}</div>`;
+        })
+        .join("")
+    : `<div class="cost-row"><span>Henüz kullanım yok</span><span></span><b></b></div>`;
+  const a = sum(allTime);
+  $("allTok").textContent = fmtTok(a.tokens);
+  $("allTry").textContent = fmtTry(a.try);
+  $("allTry").title = fmtUsd(a.usd);
 }
 
 function addUsage(u: Extract<ServerMsg, { type: "usage" }>) {
   const tokens = u.input + u.output;
-  for (const t of [session, allTime]) {
+  for (const book of [session, allTime]) {
+    const t = (book[u.model] ??= blank(u.local));
     t.tokens += tokens;
     t.try += u.try;
     t.usd += u.usd;
+    t.local = u.local;
   }
-  setPref("cost", allTime);
+  setPref("costByModel", allTime);
+  currentModel = u.model;
+  currentLocal = u.local;
   const approx = u.estimated ? "~" : "";
   $("lastTok").textContent = `${approx}${fmtTok(tokens)} tk`;
   $("lastTok").title = `giriş ${fmtTok(u.input)} (önbellek ${fmtTok(u.cached)}) · çıkış ${fmtTok(u.output)}${u.estimated ? " · yarıda kesildi, tahmini" : ""}`;
-  $("lastTry").textContent = approx + fmtTry(u.try);
-  $("lastTry").title = fmtUsd(u.usd);
+  $("lastTry").innerHTML = u.local ? `<span class="free">₺0 · yerel</span>` : approx + fmtTry(u.try);
+  $("lastTry").title = u.local ? "Yerel model, ücretsiz" : `${fmtUsd(u.usd)} · 1 USD = ${u.usd_try.toFixed(2)} TL (${u.rate_source === "live" ? "bugünkü kur" : "sabit kur"})`;
   $("lastTry").classList.toggle("est", u.estimated);
-  $("costModel").textContent = u.model;
-  $("costModel").title = `1 USD = ${u.usd_try.toFixed(2)} TL (${u.rate_source === "live" ? "bugünkü kur" : "sabit kur"})`;
   renderCost();
 }
 
 $("costReset").onclick = () => {
-  allTime = { tokens: 0, try: 0, usd: 0 };
-  setPref("cost", allTime);
+  allTime = {};
+  setPref("costByModel", allTime);
   renderCost();
 };
 renderCost();
 
+// ---------- Notion ----------
+let notionConnected = false;
+function renderNotion(connectedNow: boolean, error?: string | null) {
+  notionConnected = connectedNow;
+  const b = $("notionBtn");
+  b.classList.toggle("on", connectedNow);
+  $("notionLabel").textContent = connectedNow ? "Notion" : "Notion'a bağlan";
+  b.title = connectedNow ? "Notion bağlı. Tıkla: bağlantıyı kes" : error ? `Notion bağlı değil: ${error}` : "Notion hesabını bağla";
+}
+$("notionBtn").onclick = async () => {
+  if (notionConnected) {
+    if (!confirm("Notion bağlantısı kesilsin mi? Kayıtlı giriş bilgisi silinir.")) return;
+    await fetch("/api/notion/disconnect", { method: "POST" }).catch(() => null);
+    return;
+  }
+  // open the tab synchronously (popup blockers), then point it at Notion's login page
+  const tab = window.open("about:blank", "_blank");
+  $("notionLabel").textContent = "Bağlanıyor…";
+  try {
+    const r = await fetch("/api/notion/connect", { method: "POST" });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    if (data.url && tab) tab.location.href = data.url;
+    else if (data.url) window.open(data.url, "_blank");
+    else tab?.close();
+    renderNotion(data.connected);
+  } catch (e) {
+    tab?.close();
+    renderNotion(false);
+    toast("Notion'a bağlanılamadı: " + (e as Error).message);
+  }
+};
+
 link.onMessage = (m) => {
   if (m.type === "usage") return addUsage(m); // billed even if the turn was interrupted
+  if (m.type === "notion") {
+    const was = notionConnected;
+    renderNotion(m.connected, m.error);
+    if (m.connected && !was) toast("Notion bağlandı ✓");
+    if (!m.connected && m.error && was) toast("Notion bağlantısı koptu: " + m.error);
+    return;
+  }
   if ("turn" in m && m.turn < minTurn) return;
   switch (m.type) {
+    case "tool":
+      setPhase("thinking");
+      ui.status.textContent = m.name.startsWith("notion") ? "Notion'a bakıyorum…" : `Araç: ${m.name}…`;
+      break;
     case "ready": {
+      currentModel = m.model;
+      currentLocal = m.local;
+      renderCost();
       ui.voice.innerHTML = m.voices.map((v) => `<option value="${v}">${v.startsWith("F") ? "Kadın" : "Erkek"} ${v.slice(1)}</option>`).join("");
       const saved = pref("voice", m.voice);
       ui.voice.value = m.voices.includes(saved) ? saved : m.voice;

@@ -1,5 +1,7 @@
 export type ServerMsg =
-  | { type: "ready"; voices: string[]; voice: string; stt_device: string }
+  | { type: "ready"; voices: string[]; voice: string; stt_device: string; model: string; local: boolean }
+  | { type: "notion"; connected: boolean; error: string | null; tools: string[] }
+  | { type: "tool"; turn: number; name: string }
   | { type: "transcript"; turn: number; text: string }
   | { type: "start"; turn: number }
   | { type: "emotion"; turn: number; name: string }
@@ -10,6 +12,7 @@ export type ServerMsg =
       type: "usage";
       turn: number;
       model: string;
+      local: boolean;
       input: number;
       cached: number;
       output: number;

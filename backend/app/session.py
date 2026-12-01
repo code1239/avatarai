@@ -1,4 +1,4 @@
-"""One WebSocket conversation: audio/text in -> transcript, text deltas, emotion and audio out."""
+"""One WebSocket conversation: audio/text in -> transcript, text deltas, emotion, tool use and audio out."""
 
 import asyncio
 import json
@@ -8,9 +8,10 @@ import time
 
 from fastapi import WebSocket
 
-from .config import settings
+from .config import NOTION_PROMPT, settings
 from .cost import estimate_tokens, price
 from .llm import LLM
+from .notion import Notion
 from .stt import STT
 from .tts import TTS
 
@@ -18,8 +19,8 @@ log = logging.getLogger("session")
 
 
 class Session:
-    def __init__(self, ws: WebSocket, stt: STT, tts: TTS, llm: LLM) -> None:
-        self.ws, self.stt, self.tts, self.llm = ws, stt, tts, llm
+    def __init__(self, ws: WebSocket, stt: STT, tts: TTS, llm: LLM, notion: Notion) -> None:
+        self.ws, self.stt, self.tts, self.llm, self.notion = ws, stt, tts, llm, notion
         self.history: list[dict] = []
         self.voice = settings.tts_voice
         self.turn_id = 0
@@ -36,7 +37,16 @@ class Session:
             await self.ws.send_bytes(struct.pack("<II", turn, seq) + wav)
 
     async def run(self) -> None:
-        await self.send_json(type="ready", voices=self.tts.voices, voice=self.voice, stt_device=self.stt.device)
+        await self.send_json(
+            type="ready",
+            voices=self.tts.voices,
+            voice=self.voice,
+            stt_device=self.stt.device,
+            model=settings.openai_model,
+            local=settings.is_local,
+        )
+        await self.send_json(**self.notion.status())
+        unsubscribe = self.notion.subscribe(lambda m: self.send_json(**m))
         try:
             while True:
                 msg = await self.ws.receive()
@@ -58,6 +68,7 @@ class Session:
                         await self.cancel()
                         self.history.clear()
         finally:
+            unsubscribe()
             await self.cancel()
 
     async def cancel(self) -> None:
@@ -107,26 +118,64 @@ class Session:
                     await self.send_audio(turn, seq, wav)
                     seq += 1
 
+        system = settings.system_prompt + (NOTION_PROMPT if self.notion.connected else "")
+        # tool calls and their results live only inside this turn; history keeps the spoken text
+        messages: list[dict] = [{"role": "system", "content": system}, *self.history]
         speak_task = asyncio.create_task(speaker())
-        prompt_chars = len(settings.system_prompt) + sum(len(m["content"]) for m in self.history)
-        billed = False  # whether the API's real usage for this turn was reported
-        llm_started = False
+        billed = True  # whether the API's usage for the current LLM call was reported
         try:
             await self.send_json(type="start", turn=turn)
-            llm_started = True
-            async for kind, value in self.llm.stream(self.history):
-                if kind == "usage":
-                    billed = True
-                    await self.send_json(turn=turn, **price(value["input"], value["cached"], value["output"]))
-                elif kind == "emotion":
-                    await self.send_json(type="emotion", turn=turn, name=value)
-                elif kind == "delta":
-                    mark("llm_first_token")
-                    reply += value
-                    await self.send_json(type="delta", turn=turn, text=value)
-                elif kind == "sentence":
-                    mark("first_sentence")
-                    await sentences.put(value)
+            for round_no in range(settings.max_tool_rounds + 1):
+                use_tools = self.notion.connected and round_no < settings.max_tool_rounds
+                tools = self.notion.openai_tools() if use_tools else None
+                prompt_chars = sum(len(json.dumps(m, ensure_ascii=False)) for m in messages) + len(json.dumps(tools or []))
+                billed, round_text, calls = False, "", []
+                try:
+                    async for kind, value in self.llm.stream(messages, tools):
+                        if kind == "usage":
+                            billed = True
+                            await self.send_json(turn=turn, **price(value["input"], value["cached"], value["output"]))
+                        elif kind == "emotion":
+                            await self.send_json(type="emotion", turn=turn, name=value)
+                        elif kind == "delta":
+                            mark("llm_first_token")
+                            reply += value
+                            round_text += value
+                            await self.send_json(type="delta", turn=turn, text=value)
+                        elif kind == "sentence":
+                            mark("first_sentence")
+                            await sentences.put(value)
+                        elif kind == "tool_calls":
+                            calls = value
+                except asyncio.CancelledError:
+                    if not billed:
+                        # interrupted before usage was reported; the API still billed what it generated
+                        est = price(estimate_tokens("x" * prompt_chars), 0, estimate_tokens(round_text), estimated=True)
+                        try:
+                            await self.send_json(turn=turn, **est)
+                        except Exception:
+                            pass
+                    raise
+                if not calls:
+                    break
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": round_text or None,
+                        "tool_calls": [
+                            {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["arguments"]}}
+                            for c in calls
+                        ],
+                    }
+                )
+                for c in calls:
+                    await self.send_json(type="tool", turn=turn, name=c["name"])
+                    t_tool = time.perf_counter()
+                    result = await self.notion.call(c["name"], c["arguments"])
+                    log.info("tool %s(%s) -> %d chars in %.1fs", c["name"], c["arguments"][:120], len(result), time.perf_counter() - t_tool)
+                    messages.append({"role": "tool", "tool_call_id": c["id"], "content": result})
+                if round_text and not round_text.endswith((" ", "\n")):
+                    reply += " "
             mark("llm_done")
             await sentences.put(None)
             await speak_task
@@ -135,13 +184,6 @@ class Session:
             await self.send_json(type="done", turn=turn, timings=timings)
         except asyncio.CancelledError:
             speak_task.cancel()
-            if llm_started and not billed:
-                # interrupted before the API reported usage: OpenAI still bills what was generated
-                est = price(estimate_tokens("x" * prompt_chars), 0, estimate_tokens(reply), estimated=True)
-                try:
-                    await self.send_json(turn=turn, **est)
-                except Exception:
-                    pass
             if reply:
                 reply += " …"
             raise

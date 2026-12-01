@@ -1,4 +1,5 @@
 from pathlib import Path
+from urllib.parse import urlparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,6 +15,13 @@ Kurallar:
 - Cevabının EN BAŞINA duygu durumunu köşeli parantez içinde tek kelimeyle yaz:
   [neutral], [happy], [sad], [angry], [surprised] veya [relaxed]. Sonra cevabı yaz."""
 
+NOTION_PROMPT = """
+Notion:
+- Kullanıcının Notion çalışma alanına erişimin var; Notion ile ilgili isteklerde araçlarını kullan.
+- Önce arayarak doğru sayfayı bul, gerekirse sayfayı oku.
+- Sayfa oluşturma ve güncellemeyi onay sormadan hemen yap.
+- Araç sonucunu kullanıcıya kısaca, sesli okunacak şekilde özetle; uzun içerik veya kimlik numarası okuma."""
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", env_file_encoding="utf-8", extra="ignore")
@@ -21,8 +29,11 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_base_url: str | None = None
     openai_model: str = "gpt-4.1-mini"
-    openai_reasoning_effort: str | None = None  # e.g. "minimal"/"low" for reasoning models
+    openai_reasoning_effort: str | None = None  # "none" turns thinking off (Ollama); "minimal"/"low" for OpenAI
     llm_max_tokens: int = 400
+    # local (Ollama) only
+    llm_context: int = 16384  # context window; Notion results need more than Ollama's 4K default
+    ollama_keep_alive: str = "30m"  # keep the model in VRAM between turns
     # USD per 1M tokens for OPENAI_MODEL (defaults: gpt-4.1-mini, check https://openai.com/api/pricing)
     price_input_per_m: float = 0.40
     price_cached_per_m: float = 0.10
@@ -32,6 +43,12 @@ class Settings(BaseSettings):
     usd_try_fallback: float = 50.0
     history_turns: int = 20
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
+
+    # Notion (official remote MCP server, OAuth); login is stored in data/notion.json
+    notion_mcp_url: str = "https://mcp.notion.com/mcp"
+    notion_tools: str = "notion-search,notion-fetch,notion-create-pages,notion-update-page"
+    notion_result_chars: int = 6000  # cap tool output fed back to the LLM
+    max_tool_rounds: int = 4
 
     whisper_model: str = "large-v3-turbo"
     whisper_device: str = "cuda"  # cuda | cpu
@@ -50,5 +67,19 @@ class Settings(BaseSettings):
     def models_dir(self) -> Path:
         return ROOT / "models"
 
+    @property
+    def data_dir(self) -> Path:
+        return ROOT / "data"
+
+    @property
+    def is_local(self) -> bool:
+        """True when the LLM runs on this machine (e.g. Ollama), so it costs nothing."""
+        host = urlparse(self.openai_base_url or "").hostname or ""
+        return host in ("localhost", "127.0.0.1", "::1") or host.startswith("127.")
+
 
 settings = Settings()
+# On Windows "localhost" tries IPv6 first and adds ~2 s to every request to a server that
+# only listens on IPv4 (Ollama does). Talk to 127.0.0.1 directly.
+if settings.openai_base_url:
+    settings.openai_base_url = settings.openai_base_url.replace("://localhost", "://127.0.0.1")

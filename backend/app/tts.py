@@ -4,6 +4,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 
 import numpy as np
 import soundfile as sf
@@ -14,6 +15,8 @@ log = logging.getLogger("tts")
 
 
 def clean_for_speech(text: str) -> str:
+    # drop emoji and other pictographic symbols (category "So"), variation selectors and joiners
+    text = "".join(ch for ch in text if unicodedata.category(ch) not in ("So", "Cs", "Co", "Cn") and ch not in "️‍")
     text = re.sub(r"[*_#`~>|]", "", text)
     text = re.sub(r"\[[a-z]+\]", "", text)
     text = re.sub(r"https?://\S+", "", text)

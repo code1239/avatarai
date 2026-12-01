@@ -73,6 +73,15 @@
       .cost-row b { color: var(--money); font-weight: 650; min-width: 62px; text-align: right; }
       .cost-row:has(.cost-reset) { grid-template-columns: 1fr auto auto auto; }
       .cost-reset { font: inherit; font-size: 11px; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+      .cost-sub { font-size: 11px; color: var(--muted); margin: 6px 0 0; text-transform: uppercase; letter-spacing: .5px; }
+      .model-row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+      .model-row.current span:first-child { color: var(--text); font-weight: 600; }
+      .cost-row .free, .free { color: var(--ok); font-weight: 600; }
+      .cost-row.total { font-weight: 600; }
+      .notion-btn { display: inline-flex; align-items: center; gap: 6px; }
+      .notion-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: .5; }
+      .notion-btn.on .notion-dot { background: var(--ok); opacity: 1; }
+      .notion-btn.on { border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
       .cost-foot { font: 11px ui-monospace, monospace; color: var(--muted); margin-top: 4px; white-space: pre-wrap; }
       .cost-foot:empty { display: none; }
       .est { opacity: .7; }
@@ -119,6 +128,10 @@
         <label class="toggle" title="Avatar konuşurken araya girip sözünü kesebilirsin. Hoparlörle yankı olursa kapat ya da kulaklık kullan.">
           <input id="barge" type="checkbox" /> Söz kesme
         </label>
+        <button id="notionBtn" class="btn notion-btn" title="Notion hesabını bağla">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 16V8l6 8V8"/></svg>
+          <span id="notionLabel">Notion'a bağlan</span><span class="notion-dot"></span>
+        </button>
         <button id="load" class="btn" title=".vrm dosyası yükle">Model</button>
         <button id="reset" class="btn" title="Sohbeti sıfırla">Sıfırla</button>
         <input id="file" type="file" accept=".vrm" hidden />
@@ -137,9 +150,9 @@
       <div id="userSub" class="bubble user panel"></div>
       <div id="botSub" class="bubble bot panel"></div>
     </div>
-    <aside id="cost" class="panel" aria-label="OpenAI maliyeti">
+    <aside id="cost" class="panel" aria-label="LLM kullanımı">
       <div class="cost-head">
-        <span class="cost-title">OpenAI harcaması</span>
+        <span class="cost-title">LLM kullanımı</span>
         <span id="costModel" class="cost-model"></span>
       </div>
       <div class="cost-main">
@@ -147,7 +160,9 @@
         <div class="cost-right"><div class="cost-label">token</div><div id="sessTok" class="cost-tok">0</div></div>
       </div>
       <div class="cost-row"><span>Son mesaj</span><span id="lastTok">—</span><b id="lastTry">—</b></div>
-      <div class="cost-row"><span>Toplam</span><span id="allTok">0</span><b id="allTry">₺0</b><button id="costReset" class="cost-reset" title="Toplamı sıfırla">sıfırla</button></div>
+      <div class="cost-sub">Modellere göre (tüm zamanlar)</div>
+      <div id="modelRows"></div>
+      <div class="cost-row total"><span>Toplam</span><span id="allTok">0</span><b id="allTry">₺0</b><button id="costReset" class="cost-reset" title="Toplamı sıfırla">sıfırla</button></div>
       <div id="timings" class="cost-foot"></div>
     </aside>
     <div id="toast" class="panel"></div>

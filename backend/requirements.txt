@@ -2,6 +2,8 @@ fastapi>=0.115
 uvicorn[standard]>=0.32
 pydantic-settings>=2.6
 openai>=1.60
+# Notion (official remote MCP server, OAuth)
+mcp>=2.3
 faster-whisper>=1.1
 # CUDA 12 runtime for CTranslate2 (faster-whisper) on Windows, no system CUDA needed
 nvidia-cublas-cu12

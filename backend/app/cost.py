@@ -19,6 +19,8 @@ def load_rate() -> None:
     if settings.usd_try:
         log.info("USD/TRY %.2f (from .env)", Rate.usd_try)
         return
+    if settings.is_local:
+        return  # local model costs nothing; stay offline
     try:
         with urllib.request.urlopen("https://open.er-api.com/v6/latest/USD", timeout=5) as r:
             Rate.usd_try = float(json.load(r)["rates"]["TRY"])
@@ -35,14 +37,17 @@ def estimate_tokens(text: str) -> int:
 
 def price(input_tokens: int, cached_tokens: int, output_tokens: int, estimated: bool = False) -> dict:
     fresh = max(0, input_tokens - cached_tokens)
-    usd = (
-        fresh * settings.price_input_per_m
-        + cached_tokens * settings.price_cached_per_m
-        + output_tokens * settings.price_output_per_m
-    ) / 1_000_000
+    usd = 0.0
+    if not settings.is_local:  # a local model (Ollama) is free
+        usd = (
+            fresh * settings.price_input_per_m
+            + cached_tokens * settings.price_cached_per_m
+            + output_tokens * settings.price_output_per_m
+        ) / 1_000_000
     return {
         "type": "usage",
         "model": settings.openai_model,
+        "local": settings.is_local,
         "input": input_tokens,
         "cached": cached_tokens,
         "output": output_tokens,
